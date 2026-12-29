@@ -1,0 +1,36 @@
+﻿# Deploys the site to Node 1 whenever main changes.
+name: Deploy portfolio
+
+on:
+    push:
+        branches: [main]        # runs a merge (or push) to main
+    workflow_dispatch:         # adds a "Run workflow" button in Forgejo
+
+concurrency: deploy-portfolio   # never run two deploys at once
+
+jobs:
+  deploy:
+    runs-on: web          # runner label = node:lts image
+    steps:
+      - uses: actions/checkout@v4     # get the repo files
+
+      - name: Install rsync
+        run: apt-get update -qq && apt-get install -y -qq rsync openssh-client
+
+      - name: Set up SSH key
+        env:
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN: ${{ vars.DEPLOY_KNOWN_HOSTS }}
+        run: |
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$KNOWN" > ~/.ssh/known_hosts
+
+      - name: Deploy to Node One
+        run: |
+          rsync -rlptz --delete --itemize-changes --dry-run \
+            --chmod=D755,F644 \
+            --exclude='.git/' --exclude='.forgejo/' --exclude='.gitignore' \
+            -e "ssh -p ${{ vars.DEPLOY_PORT }} -i ~/.ssh/deploy_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts" \
+            ./ deploy@${{ vars.DEPLOY_HOST }}:./
